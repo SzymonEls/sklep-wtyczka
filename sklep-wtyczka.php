@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       Sklep – poprawki
- * Description:       Walidacja numeru telefonu (rejestracja, konto, checkout klasyczny i blokowy) oraz poprawka kolumny „Inpost status” na liście zamówień przy nieudanej pierwszej przesyłce.
- * Version:           1.0.0
+ * Description:       Walidacja numeru telefonu (rejestracja, konto, checkout klasyczny i blokowy) oraz przycisk „Anuluj przesyłkę” InPost dla przesyłki nieutworzonej z braku środków.
+ * Version:           1.1.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Requires Plugins:  woocommerce
@@ -14,10 +14,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+define( 'SKLEP_WTYCZKA_VERSION', '1.1.0' );
 define( 'SKLEP_WTYCZKA_DIR', plugin_dir_path( __FILE__ ) );
+define( 'SKLEP_WTYCZKA_URL', plugin_dir_url( __FILE__ ) );
 
 require_once SKLEP_WTYCZKA_DIR . 'includes/class-phone-validation.php';
-require_once SKLEP_WTYCZKA_DIR . 'includes/class-inpost-orders-list.php';
+require_once SKLEP_WTYCZKA_DIR . 'includes/class-inpost-cancel-shipment.php';
 
 add_action(
 	'before_woocommerce_init',
@@ -36,6 +38,6 @@ add_action(
 			return;
 		}
 		Sklep_Wtyczka_Phone_Validation::init();
-		Sklep_Wtyczka_InPost_Orders_List::init();
+		Sklep_Wtyczka_InPost_Cancel_Shipment::init();
 	}
 );
