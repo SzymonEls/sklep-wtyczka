@@ -12,7 +12,8 @@
  * additional shipment went through.
  *
  * Here the column output is buffered and, when the first shipment has no
- * tracking number, replaced with the first additional shipment that has one.
+ * tracking number, replaced with the first additional shipment that was
+ * created. Only data InPost already saved is read: no API calls.
  * Written against InPost PL 2.0.2.
  *
  * @package SklepWtyczka
@@ -31,11 +32,6 @@ class Sklep_Wtyczka_InPost_Orders_List {
 	 * ShipX statuses of a shipment that is not (yet) paid for and created.
 	 */
 	const NOT_CREATED_STATUSES = array( '', 'created', 'offers_prepared', 'offer_selected' );
-
-	/**
-	 * How often a shipment without a tracking number is asked about in the API.
-	 */
-	const REFRESH_INTERVAL = 10 * MINUTE_IN_SECONDS;
 
 	/**
 	 * Whether output of the current cell is being buffered.
@@ -63,7 +59,7 @@ class Sklep_Wtyczka_InPost_Orders_List {
 	 * @return bool
 	 */
 	private static function inpost_available() {
-		return function_exists( 'EasyPack_Helper' ) && function_exists( 'EasyPack_API' ) && function_exists( 'EasyPack' );
+		return function_exists( 'EasyPack_Helper' );
 	}
 
 	/**
@@ -131,15 +127,14 @@ class Sklep_Wtyczka_InPost_Orders_List {
 			return null;
 		}
 
-		$packages = self::refresh_packages( $order, $packages );
-		$found    = self::first_created( $packages );
+		$found = self::first_created( $packages );
 		if ( null === $found ) {
 			return null;
 		}
 
 		list( $position, $service, $data ) = $found;
 
-		$tracking     = (string) $data['tracking'];
+		$tracking     = isset( $data['tracking'] ) ? (string) $data['tracking'] : '';
 		$tracking_url = $helper->get_tracking_url();
 		$title        = apply_filters(
 			'sklep_wtyczka_inpost_service_title',
@@ -151,11 +146,13 @@ class Sklep_Wtyczka_InPost_Orders_List {
 
 		$html  = '<div class="inpost-status-inside-td">';
 		$html .= esc_html( $title ) . ' ';
-		$html .= sprintf(
-			'<a target="_blank" href="%s">%s</a>',
-			esc_url( $tracking_url . rawurlencode( $tracking ) ),
-			esc_html( $tracking )
-		);
+		if ( '' !== $tracking ) {
+			$html .= sprintf(
+				'<a target="_blank" href="%s">%s</a>',
+				esc_url( $tracking_url . rawurlencode( $tracking ) ),
+				esc_html( $tracking )
+			);
+		}
 		if ( '' !== $status ) {
 			$html .= '<br>' . esc_html( $status );
 		}
@@ -183,7 +180,8 @@ class Sklep_Wtyczka_InPost_Orders_List {
 	}
 
 	/**
-	 * First additional shipment with a tracking number.
+	 * First additional shipment that was created: it has a tracking number,
+	 * or its saved API status is past the "not paid for" ones.
 	 *
 	 * @param array $packages Additional packages.
 	 * @return array|null [ position from 1, service, data ].
@@ -196,88 +194,15 @@ class Sklep_Wtyczka_InPost_Orders_List {
 			}
 			foreach ( $package as $service => $data ) {
 				++$position;
-				if ( is_array( $data ) && ! empty( $data['tracking'] ) ) {
+				if ( ! is_array( $data ) ) {
+					continue;
+				}
+				$apistatus = isset( $data['apistatus'] ) ? (string) $data['apistatus'] : '';
+				if ( ! empty( $data['tracking'] ) || ! in_array( $apistatus, self::NOT_CREATED_STATUSES, true ) ) {
 					return array( $position, $service, $data );
 				}
 			}
 		}
 		return null;
-	}
-
-	/**
-	 * Asks the API about additional shipments saved without a tracking number
-	 * (InPost waits only 3 seconds for it) and stores what it learns, so the
-	 * question is asked at most once per REFRESH_INTERVAL and never again once
-	 * the number is there.
-	 *
-	 * Stops at the first shipment that has a tracking number: later ones do
-	 * not change what is shown.
-	 *
-	 * @param WC_Order $order    Order.
-	 * @param array    $packages Additional packages.
-	 * @return array Packages, updated.
-	 */
-	private static function refresh_packages( WC_Order $order, array $packages ) {
-		$changed        = false;
-		$status_service = null;
-
-		foreach ( $packages as $index => $package ) {
-			if ( ! is_array( $package ) ) {
-				continue;
-			}
-			foreach ( $package as $service => $data ) {
-				if ( ! is_array( $data ) ) {
-					continue;
-				}
-				if ( ! empty( $data['tracking'] ) ) {
-					break 2;
-				}
-				if ( empty( $data['inpost_id'] ) ) {
-					continue;
-				}
-
-				$transient = 'sklep_wtyczka_inpost_' . md5( (string) $data['inpost_id'] );
-				if ( get_transient( $transient ) ) {
-					continue;
-				}
-				set_transient( $transient, 1, self::REFRESH_INTERVAL );
-
-				try {
-					$response = EasyPack_API()->customer_parcel_get_by_id( $data['inpost_id'] );
-				} catch ( \Throwable $e ) {
-					continue;
-				}
-				if ( ! is_array( $response ) ) {
-					continue;
-				}
-
-				if ( ! empty( $response['status'] ) && $response['status'] !== ( $data['apistatus'] ?? '' ) ) {
-					if ( null === $status_service ) {
-						$status_service = EasyPack()->get_shipment_status_service();
-					}
-					$description = $status_service->getStatusDescription( $response['status'] );
-
-					$packages[ $index ][ $service ]['apistatus'] = sanitize_text_field( $response['status'] );
-					if ( $description ) {
-						$packages[ $index ][ $service ]['status'] = $description;
-					}
-					$changed = true;
-				}
-
-				$tracking = $response['parcels'][0]['tracking_number'] ?? ( $response['tracking_number'] ?? '' );
-				if ( ! empty( $tracking ) ) {
-					$packages[ $index ][ $service ]['tracking'] = sanitize_text_field( $tracking );
-					$changed                                    = true;
-					break 2;
-				}
-			}
-		}
-
-		if ( $changed ) {
-			$order->update_meta_data( '_easypack_additional_packages', $packages );
-			$order->save();
-		}
-
-		return $packages;
 	}
 }
