@@ -10,6 +10,11 @@
  * shipment in the ShipX API and clears those fields, so InPost treats the
  * order as one without a shipment and the next one becomes the main one.
  *
+ * ShipX refuses to cancel an `offer_selected` shipment
+ * (shipment_status_incorrect). Then a second button frees the slot without
+ * canceling, and the order note says to delete the shipment in Manager
+ * Paczek by hand.
+ *
  * Written against InPost PL 2.0.2.
  *
  * @package SklepWtyczka
@@ -99,6 +104,19 @@ class Sklep_Wtyczka_InPost_Cancel_Shipment {
 			return;
 		}
 
+		$inpost_id  = '';
+		$additional = 0;
+		try {
+			$shipment = EasyPack()->get_shipment_service()->get_shipment_by_order_id( $order_id );
+			if ( is_object( $shipment ) && is_object( $shipment->getInternalData() ) ) {
+				$inpost_id = (string) $shipment->getInternalData()->getInpostId();
+			}
+			$packages   = EasyPack_Helper()->get_saved_additional_packages( $order_id );
+			$additional = is_array( $packages ) ? count( $packages ) : 0;
+		} catch ( \Throwable $e ) {
+			$inpost_id = '';
+		}
+
 		wp_enqueue_script(
 			'sklep-wtyczka-inpost-cancel',
 			SKLEP_WTYCZKA_URL . 'assets/inpost-cancel.js',
@@ -110,15 +128,32 @@ class Sklep_Wtyczka_InPost_Cancel_Shipment {
 			'sklep-wtyczka-inpost-cancel',
 			'sklepWtyczkaInpostCancel',
 			array(
-				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
-				'action'  => self::AJAX_ACTION,
-				'nonce'   => wp_create_nonce( self::NONCE ),
-				'orderId' => $order_id,
-				'i18n'    => array(
-					'button'  => __( 'Anuluj przesyłkę', 'sklep-wtyczka' ),
-					'confirm' => __( 'Anulować tę przesyłkę w InPost i zwolnić miejsce na nową? Następna utworzona przesyłka będzie główną przesyłką zamówienia.', 'sklep-wtyczka' ),
-					'working' => __( 'Anulowanie…', 'sklep-wtyczka' ),
-					'error'   => __( 'Nie udało się anulować przesyłki.', 'sklep-wtyczka' ),
+				'ajaxUrl'    => admin_url( 'admin-ajax.php' ),
+				'action'     => self::AJAX_ACTION,
+				'nonce'      => wp_create_nonce( self::NONCE ),
+				'orderId'    => $order_id,
+				'inpostId'   => $inpost_id,
+				'additional' => $additional,
+				'managerUrl' => 'https://manager.paczkomaty.pl/',
+				'i18n'       => array(
+					'button'          => __( 'Anuluj przesyłkę', 'sklep-wtyczka' ),
+					'confirmTitle'    => __( 'Anulować przesyłkę InPost?', 'sklep-wtyczka' ),
+					/* translators: %s: ShipX shipment ID. */
+					'confirmText'     => __( 'Przesyłka %s zostanie anulowana w InPost i usunięta z zamówienia. Jej dane zostaną zapisane w notatce. Następna utworzona przesyłka będzie główną przesyłką zamówienia.', 'sklep-wtyczka' ),
+					/* translators: %d: number of additional shipments. */
+					'additionalText'  => __( 'Uwaga: to zamówienie ma już dodatkowe przesyłki (%d). Po zwolnieniu miejsca wtyczka InPost przestanie je pokazywać w ramce zamówienia, na liście zamówień i w Przesyłkach – aż do utworzenia nowej głównej przesyłki. Ich dane w zamówieniu zostają.', 'sklep-wtyczka' ),
+					'confirmButton'   => __( 'Anuluj przesyłkę', 'sklep-wtyczka' ),
+					'close'           => __( 'Zamknij', 'sklep-wtyczka' ),
+					'working'         => __( 'Anulowanie…', 'sklep-wtyczka' ),
+					'releasing'       => __( 'Zwalnianie…', 'sklep-wtyczka' ),
+					'doneTitle'       => __( 'Gotowe', 'sklep-wtyczka' ),
+					'doneText'        => __( 'Przesyłka została usunięta z zamówienia. Odświeżam stronę…', 'sklep-wtyczka' ),
+					'failedTitle'     => __( 'InPost nie anulował przesyłki', 'sklep-wtyczka' ),
+					'errorTitle'      => __( 'Nie udało się', 'sklep-wtyczka' ),
+					'error'           => __( 'Nie udało się anulować przesyłki.', 'sklep-wtyczka' ),
+					'releaseText'     => __( 'Możesz zwolnić przesyłkę tylko w sklepie: zniknie z zamówienia, a jej dane zostaną zapisane w notatce. W InPost nadal będzie istnieć jako nieopłacona, więc anuluj ją potem ręcznie w Managerze Paczek, żeby nikt jej nie opłacił przez pomyłkę.', 'sklep-wtyczka' ),
+					'releaseButton'   => __( 'Zwolnij w sklepie', 'sklep-wtyczka' ),
+					'managerLink'     => __( 'Otwórz Manager Paczek', 'sklep-wtyczka' ),
 				),
 			)
 		);
@@ -137,8 +172,10 @@ class Sklep_Wtyczka_InPost_Cancel_Shipment {
 			wp_send_json_error( array( 'message' => __( 'Wtyczka InPost PL nie jest aktywna.', 'sklep-wtyczka' ) ) );
 		}
 
-		$order_id = isset( $_POST['order_id'] ) ? absint( $_POST['order_id'] ) : 0;
-		$order    = $order_id ? wc_get_order( $order_id ) : null;
+		$order_id     = isset( $_POST['order_id'] ) ? absint( $_POST['order_id'] ) : 0;
+		// Second step, after InPost refused to cancel: free the slot and leave the shipment in InPost.
+		$release_only = ! empty( $_POST['release_only'] );
+		$order        = $order_id ? wc_get_order( $order_id ) : null;
 		if ( ! $order ) {
 			wp_send_json_error( array( 'message' => __( 'Nie znaleziono zamówienia.', 'sklep-wtyczka' ) ) );
 		}
@@ -153,10 +190,11 @@ class Sklep_Wtyczka_InPost_Cancel_Shipment {
 		}
 
 		// What the shipment is now, not what was saved: it may have been paid for in Manager Paczek meanwhile.
-		$status = self::api_status( $inpost_id );
-		if ( is_wp_error( $status ) ) {
-			wp_send_json_error( array( 'message' => $status->get_error_message() ) );
+		$api = self::api_shipment( $inpost_id );
+		if ( is_wp_error( $api ) ) {
+			wp_send_json_error( array( 'message' => $api->get_error_message() ) );
 		}
+		$status = (string) $api['status'];
 
 		if ( 'canceled' !== $status ) {
 			if ( ! in_array( $status, self::CANCELABLE_STATUSES, true ) ) {
@@ -171,6 +209,11 @@ class Sklep_Wtyczka_InPost_Cancel_Shipment {
 				);
 			}
 
+			if ( $release_only ) {
+				self::clear_slot( $order, $shipment, $status, false, $api );
+				wp_send_json_success();
+			}
+
 			// InPost's client treats the empty 204 answer to DELETE as an error, so the outcome
 			// is read back from the API instead of from this call.
 			$cancel_error = '';
@@ -180,30 +223,35 @@ class Sklep_Wtyczka_InPost_Cancel_Shipment {
 				$cancel_error = $e->getMessage();
 			}
 
-			$status = self::api_status( $inpost_id );
-			if ( 'canceled' !== $status ) {
+			$after = self::api_shipment( $inpost_id );
+			if ( is_wp_error( $after ) || 'canceled' !== $after['status'] ) {
 				$message = __( 'InPost nie anulował przesyłki.', 'sklep-wtyczka' );
 				if ( '' !== $cancel_error ) {
 					$message .= ' ' . $cancel_error;
-				} elseif ( is_wp_error( $status ) ) {
-					$message .= ' ' . $status->get_error_message();
+				} elseif ( is_wp_error( $after ) ) {
+					$message .= ' ' . $after->get_error_message();
 				}
-				wp_send_json_error( array( 'message' => wp_strip_all_tags( $message ) ) );
+				wp_send_json_error(
+					array(
+						'message'     => wp_strip_all_tags( $message ),
+						'can_release' => true,
+					)
+				);
 			}
 		}
 
-		self::clear_slot( $order, $inpost_id, (string) $shipment->getInternalData()->getStatus() );
+		self::clear_slot( $order, $shipment, 'canceled', true, $api );
 
 		wp_send_json_success();
 	}
 
 	/**
-	 * Current ShipX status of a shipment.
+	 * Shipment as the ShipX API has it now.
 	 *
 	 * @param string $inpost_id ShipX shipment ID.
-	 * @return string|WP_Error
+	 * @return array|WP_Error Always has a 'status'.
 	 */
-	private static function api_status( $inpost_id ) {
+	private static function api_shipment( $inpost_id ) {
 		try {
 			$response = EasyPack_API()->customer_parcel_get_by_id( $inpost_id );
 		} catch ( \Throwable $e ) {
@@ -212,41 +260,154 @@ class Sklep_Wtyczka_InPost_Cancel_Shipment {
 		if ( ! is_array( $response ) || empty( $response['status'] ) ) {
 			return new WP_Error( 'inpost_api', __( 'API InPost nie zwróciło statusu przesyłki.', 'sklep-wtyczka' ) );
 		}
-		return (string) $response['status'];
+		return $response;
 	}
 
 	/**
-	 * Records the canceled shipment and removes it from the order.
+	 * What is known about a shipment, as label => value, for the order note.
 	 *
-	 * @param WC_Order $order        Order.
-	 * @param string   $inpost_id    ShipX shipment ID.
-	 * @param string   $saved_status Status InPost had saved.
+	 * Saved data first, then what the API returned (InPost saves the tracking
+	 * number only if the API gives it within 3 seconds of creation).
+	 *
+	 * @param object $shipment ShipX_Shipment_Model.
+	 * @param string $status   Current ShipX status.
+	 * @param array  $api      Shipment from the API.
+	 * @return array
 	 */
-	private static function clear_slot( WC_Order $order, $inpost_id, $saved_status ) {
-		$history = $order->get_meta( self::HISTORY_META_KEY );
-		$history = is_array( $history ) ? $history : array();
+	private static function shipment_details( $shipment, $status, array $api = array() ) {
+		$get = static function ( $callback ) {
+			try {
+				$value = $callback();
+			} catch ( \Throwable $e ) {
+				return '';
+			}
+			return is_scalar( $value ) ? trim( (string) $value ) : '';
+		};
 
+		$internal = $shipment->getInternalData();
+		$service  = $get(
+			static function () use ( $shipment ) {
+				return $shipment->getService();
+			}
+		);
+		$name     = $get(
+			static function () use ( $service ) {
+				return EasyPack()->get_shipment_service()->get_customer_service_name_by_id( $service );
+			}
+		);
+		$created  = $get(
+			static function () use ( $internal ) {
+				return $internal->getCreatedAt();
+			}
+		);
+		$created  = is_numeric( $created ) && (int) $created > 0 ? wp_date( 'Y-m-d H:i', (int) $created ) : $created;
+		if ( '' === $created && ! empty( $api['created_at'] ) && false !== strtotime( $api['created_at'] ) ) {
+			$created = wp_date( 'Y-m-d H:i', strtotime( $api['created_at'] ) );
+		}
+
+		$tracking = $get(
+			static function () use ( $internal ) {
+				return $internal->getTrackingNumber();
+			}
+		);
+		if ( '' === $tracking ) {
+			$tracking = (string) ( $api['tracking_number'] ?? ( $api['parcels'][0]['tracking_number'] ?? '' ) );
+		}
+
+		$template = $get(
+			static function () use ( $shipment ) {
+				$parcels = $shipment->getParcels();
+				return is_array( $parcels ) && isset( $parcels[0] ) ? $parcels[0]->getTemplate() : '';
+			}
+		);
+		if ( '' === $template ) {
+			$template = (string) ( $api['parcels'][0]['template'] ?? '' );
+		}
+		// small/medium/large → A/B/C, as InPost shows them.
+		try {
+			$sizes = EasyPack()->get_package_sizes_display();
+		} catch ( \Throwable $e ) {
+			$sizes = array();
+		}
+		if ( is_array( $sizes ) && isset( $sizes[ $template ] ) ) {
+			$template = $sizes[ $template ];
+		}
+
+		$reference = $get(
+			static function () use ( $shipment ) {
+				return $shipment->getReference();
+			}
+		);
+		if ( '' === $reference ) {
+			$reference = (string) ( $api['reference'] ?? '' );
+		}
+
+		$details = array(
+			__( 'ID przesyłki InPost', 'sklep-wtyczka' ) => (string) $internal->getInpostId(),
+			__( 'Status', 'sklep-wtyczka' )             => $status,
+			__( 'Usługa', 'sklep-wtyczka' )             => '' !== $name ? $name : $service,
+			__( 'Numer przesyłki', 'sklep-wtyczka' )    => $tracking,
+			__( 'Numer referencyjny', 'sklep-wtyczka' ) => $reference,
+			__( 'Paczkomat', 'sklep-wtyczka' )          => $get(
+				static function () use ( $shipment ) {
+					return $shipment->getCustomAttributes()->getTargetPoint();
+				}
+			),
+			__( 'Sposób nadania', 'sklep-wtyczka' )     => $get(
+				static function () use ( $shipment ) {
+					return $shipment->getCustomAttributes()->getSendingMethod();
+				}
+			),
+			__( 'Gabaryt', 'sklep-wtyczka' )            => $template,
+			__( 'Utworzona', 'sklep-wtyczka' )          => $created,
+		);
+
+		return array_filter(
+			$details,
+			static function ( $value ) {
+				return '' !== (string) $value;
+			}
+		);
+	}
+
+	/**
+	 * Records the shipment in the order (meta and note) and clears its slot.
+	 *
+	 * @param WC_Order $order    Order.
+	 * @param object   $shipment ShipX_Shipment_Model.
+	 * @param string   $status   Current ShipX status.
+	 * @param bool     $canceled Whether the shipment was canceled in InPost.
+	 * @param array    $api      Shipment from the API, before canceling.
+	 */
+	private static function clear_slot( WC_Order $order, $shipment, $status, $canceled, array $api = array() ) {
+		$details = self::shipment_details( $shipment, $status, $api );
+
+		$history   = $order->get_meta( self::HISTORY_META_KEY );
+		$history   = is_array( $history ) ? $history : array();
 		$history[] = array(
-			'inpost_id'   => $inpost_id,
-			'status'      => $saved_status,
-			'canceled_at' => time(),
+			'inpost_id'   => (string) $shipment->getInternalData()->getInpostId(),
+			'status'      => $status,
+			'canceled'    => (bool) $canceled,
+			'released_at' => time(),
 			'user_id'     => get_current_user_id(),
+			'details'     => $details,
+			'create_args' => $order->get_meta( '_easypack_parcel_create_args' ),
+			'api'         => $api,
 		);
 		$order->update_meta_data( self::HISTORY_META_KEY, $history );
+
+		$note = $canceled
+			? __( 'Przesyłka InPost anulowana w InPost i usunięta z zamówienia. Następna utworzona przesyłka będzie główną.', 'sklep-wtyczka' )
+			: __( 'Przesyłka InPost usunięta tylko z zamówienia: InPost nie pozwolił jej anulować. Nadal jest w Managerze Paczek jako nieopłacona – anuluj/usuń ją tam ręcznie, żeby nikt jej nie opłacił przez pomyłkę.', 'sklep-wtyczka' );
+		$note .= "\n";
+		foreach ( $details as $label => $value ) {
+			$note .= "\n" . $label . ': ' . $value;
+		}
+		$order->add_order_note( $note, false, true );
 
 		foreach ( self::SHIPMENT_META_KEYS as $key ) {
 			$order->delete_meta_data( $key );
 		}
-
-		$order->add_order_note(
-			sprintf(
-				/* translators: %s: ShipX shipment ID. */
-				__( 'Przesyłka InPost %s (nieopłacona) została anulowana, miejsce na przesyłkę zwolnione.', 'sklep-wtyczka' ),
-				$inpost_id
-			),
-			false,
-			true
-		);
 		$order->save();
 
 		// With HPOS, InPost falls back to post meta when the order has no value.
