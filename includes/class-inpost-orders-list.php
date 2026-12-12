@@ -142,7 +142,6 @@ class Sklep_Wtyczka_InPost_Orders_List {
 			$service,
 			$order
 		);
-		$status       = isset( $data['status'] ) ? (string) $data['status'] : '';
 
 		$html  = '<div class="inpost-status-inside-td">';
 		$html .= esc_html( $title ) . ' ';
@@ -152,9 +151,6 @@ class Sklep_Wtyczka_InPost_Orders_List {
 				esc_url( $tracking_url . rawurlencode( $tracking ) ),
 				esc_html( $tracking )
 			);
-		}
-		if ( '' !== $status ) {
-			$html .= '<br>' . esc_html( $status );
 		}
 		$html .= '<br><small style="color:#646970">' . esc_html(
 			sprintf(
