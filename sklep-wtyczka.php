@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Sklep – poprawki
  * Description:       Walidacja numeru telefonu (rejestracja, konto, checkout klasyczny i blokowy) oraz przycisk „Anuluj przesyłkę” InPost dla przesyłki nieutworzonej z braku środków.
- * Version:           1.3.0
+ * Version:           1.4.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Requires Plugins:  woocommerce
@@ -14,7 +14,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SKLEP_WTYCZKA_VERSION', '1.3.0' );
+define( 'SKLEP_WTYCZKA_VERSION', '1.4.0' );
 define( 'SKLEP_WTYCZKA_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SKLEP_WTYCZKA_URL', plugin_dir_url( __FILE__ ) );
 

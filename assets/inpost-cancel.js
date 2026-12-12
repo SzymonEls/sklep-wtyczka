@@ -5,6 +5,10 @@
  * re-rendered by AJAX after a shipment is created, so the button is added
  * again whenever the alert shows up.
  *
+ * When the main shipment slot is empty but additional shipments exist, their
+ * list is added to the InPost box too (InPost itself shows it only under a
+ * main shipment).
+ *
  * The button opens a dialog: confirm → "Anulowanie…" → done (page reloads)
  * or, when InPost refuses, an offer to release the shipment in the shop only.
  */
@@ -189,16 +193,104 @@
 		} );
 	}
 
+	/**
+	 * Additional shipments list for an order whose main shipment slot is
+	 * empty (InPost shows the list only under a main shipment). Removed again
+	 * when InPost renders its own list, e.g. after a new main shipment.
+	 */
+	function addAdditionalList() {
+		if ( ! cfg.listHtml ) {
+			return;
+		}
+		$( '#easypack_parcel_machines, #easypack_shipment_changed' ).find( '.inside' ).first().each( function () {
+			var $inside = $( this );
+			var $mine = $inside.find( '.sklep-wtyczka-additional' );
+			var hasOwn = $inside.find( '.easypack_additional_packages_wrapper' ).not( '.sklep-wtyczka-additional' ).length > 0;
+
+			if ( hasOwn ) {
+				$mine.remove();
+			} else if ( ! $mine.length ) {
+				$inside.append( cfg.listHtml );
+			}
+		} );
+	}
+
+	// Same request as InPost's own "Get sticker for additional package" button.
+	$( document ).on( 'click', '.sklep-wtyczka-additional-sticker', function ( event ) {
+		event.preventDefault();
+		var $button = $( this );
+		var $error = $button.closest( '.sklep-wtyczka-additional' ).find( '.sklep-wtyczka-additional-error' );
+		var inpostId = String( $button.data( 'id' ) );
+		var orderId = String( $button.data( 'order-id' ) );
+
+		if ( typeof window.easypack_nonce === 'undefined' ) {
+			$error.text( t.labelError );
+			return;
+		}
+
+		$button.prop( 'disabled', true );
+		$error.text( '' );
+
+		var request = new XMLHttpRequest();
+		request.open( 'POST', cfg.ajaxUrl, true );
+		request.setRequestHeader( 'Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8' );
+		request.responseType = 'blob';
+		request.onload = function () {
+			$button.prop( 'disabled', false );
+			if ( request.status !== 200 || ! request.response || ! request.response.size ) {
+				$error.text( t.labelError );
+				return;
+			}
+			if ( request.getResponseHeader( 'content-type' ) === 'application/pdf' ) {
+				var link = document.createElement( 'a' );
+				link.href = window.URL.createObjectURL( new Blob( [ request.response ], { type: 'application/pdf' } ) );
+				link.download = 'inpost_zamowenie_dp_do_' + orderId + '_' + inpostId + '.pdf';
+				document.body.appendChild( link );
+				link.click();
+				document.body.removeChild( link );
+				return;
+			}
+			var reader = new FileReader();
+			reader.onload = function () {
+				var text = t.labelError;
+				try {
+					var json = JSON.parse( reader.result );
+					if ( json && json.details && json.details.key === 'ParcelLabelExpired' ) {
+						text = t.labelExpired;
+					} else if ( json && json.message ) {
+						text = t.labelError + ' ' + json.message;
+					}
+				} catch ( e ) {}
+				$error.text( text );
+			};
+			reader.readAsText( request.response );
+		};
+		request.onerror = function () {
+			$button.prop( 'disabled', false );
+			$error.text( t.labelError );
+		};
+		request.send(
+			'action=easypack&easypack_action=easypack_create_additional_label' +
+			'&security=' + encodeURIComponent( window.easypack_nonce ) +
+			'&inpost_id=' + encodeURIComponent( inpostId )
+		);
+	} );
+
 	$( document ).on( 'keydown', function ( event ) {
 		if ( 'Escape' === event.key ) {
 			close();
 		}
 	} );
 
-	$( function () {
+	function update() {
 		addButtons();
+		addAdditionalList();
+	}
+
+	$( function () {
+		update();
 		if ( window.MutationObserver ) {
-			new MutationObserver( addButtons ).observe( document.body, { childList: true, subtree: true } );
+			new MutationObserver( update ).observe( document.body, { childList: true, subtree: true } );
 		}
 	} );
 }( jQuery ) );

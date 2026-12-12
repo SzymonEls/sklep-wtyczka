@@ -104,15 +104,22 @@ class Sklep_Wtyczka_InPost_Cancel_Shipment {
 			return;
 		}
 
-		$inpost_id  = '';
-		$additional = 0;
+		$inpost_id       = '';
+		$has_main        = false;
+		$packages        = array();
+		$additional_html = '';
 		try {
 			$shipment = EasyPack()->get_shipment_service()->get_shipment_by_order_id( $order_id );
 			if ( is_object( $shipment ) && is_object( $shipment->getInternalData() ) ) {
+				$has_main  = true;
 				$inpost_id = (string) $shipment->getInternalData()->getInpostId();
 			}
-			$packages   = EasyPack_Helper()->get_saved_additional_packages( $order_id );
-			$additional = is_array( $packages ) ? count( $packages ) : 0;
+			$packages = EasyPack_Helper()->get_saved_additional_packages( $order_id );
+			$packages = is_array( $packages ) ? $packages : array();
+			// InPost lists additional shipments only under a main one; with the slot empty, this plugin does.
+			if ( ! $has_main && $packages ) {
+				$additional_html = self::additional_packages_html( $order_id, $packages );
+			}
 		} catch ( \Throwable $e ) {
 			$inpost_id = '';
 		}
@@ -133,7 +140,8 @@ class Sklep_Wtyczka_InPost_Cancel_Shipment {
 				'nonce'      => wp_create_nonce( self::NONCE ),
 				'orderId'    => $order_id,
 				'inpostId'   => $inpost_id,
-				'additional' => $additional,
+				'additional' => count( $packages ),
+				'listHtml'   => $additional_html,
 				'managerUrl' => 'https://manager.paczkomaty.pl/',
 				'i18n'       => array(
 					'button'          => __( 'Anuluj przesyłkę', 'sklep-wtyczka' ),
@@ -141,7 +149,7 @@ class Sklep_Wtyczka_InPost_Cancel_Shipment {
 					/* translators: %s: ShipX shipment ID. */
 					'confirmText'     => __( 'Przesyłka %s zostanie anulowana w InPost i usunięta z zamówienia. Jej dane zostaną zapisane w notatce. Następna utworzona przesyłka będzie główną przesyłką zamówienia.', 'sklep-wtyczka' ),
 					/* translators: %d: number of additional shipments. */
-					'additionalText'  => __( 'Uwaga: to zamówienie ma już dodatkowe przesyłki (%d). Po zwolnieniu miejsca wtyczka InPost przestanie je pokazywać w ramce zamówienia, na liście zamówień i w Przesyłkach – aż do utworzenia nowej głównej przesyłki. Ich dane w zamówieniu zostają.', 'sklep-wtyczka' ),
+					'additionalText'  => __( 'Uwaga: to zamówienie ma już dodatkowe przesyłki (%d). Zostaną w zamówieniu i nadal będą widoczne w tej ramce, ale na liście zamówień będzie „Jeszcze nie utworzono”, a zamówienie zniknie z ekranu Przesyłki – aż do utworzenia nowej głównej przesyłki.', 'sklep-wtyczka' ),
 					'confirmButton'   => __( 'Anuluj przesyłkę', 'sklep-wtyczka' ),
 					'close'           => __( 'Zamknij', 'sklep-wtyczka' ),
 					'working'         => __( 'Anulowanie…', 'sklep-wtyczka' ),
@@ -154,9 +162,67 @@ class Sklep_Wtyczka_InPost_Cancel_Shipment {
 					'releaseText'     => __( 'Możesz zwolnić przesyłkę tylko w sklepie: zniknie z zamówienia, a jej dane zostaną zapisane w notatce. W InPost nadal będzie istnieć jako nieopłacona, więc anuluj ją potem ręcznie w Managerze Paczek, żeby nikt jej nie opłacił przez pomyłkę.', 'sklep-wtyczka' ),
 					'releaseButton'   => __( 'Zwolnij w sklepie', 'sklep-wtyczka' ),
 					'managerLink'     => __( 'Otwórz Manager Paczek', 'sklep-wtyczka' ),
+					'labelError'      => __( 'Nie udało się pobrać etykiety.', 'sklep-wtyczka' ),
+					'labelExpired'    => __( 'Etykieta wygasła', 'sklep-wtyczka' ),
 				),
 			)
 		);
+	}
+
+	/**
+	 * List of additional shipments in the same markup InPost uses under a
+	 * main shipment (shipping/views/services/html-service-view-additional-package.php).
+	 * The label button gets its own class: InPost binds its handler on page
+	 * load only, so inpost-cancel.js handles the click with InPost's action.
+	 *
+	 * @param int   $order_id Order.
+	 * @param array $packages Additional packages.
+	 * @return string
+	 */
+	private static function additional_packages_html( $order_id, array $packages ) {
+		$service_srv  = EasyPack()->get_shipment_service();
+		$tracking_url = EasyPack_Helper()->get_tracking_url();
+
+		// phpcs:disable WordPress.WP.I18n.TextDomainMismatch -- InPost's own strings, so the list reads the same as theirs.
+		$html = '<div class="easypack_additional_packages_wrapper sklep-wtyczka-additional" style="display:block;margin-top:15px">';
+		foreach ( $packages as $package ) {
+			if ( ! is_array( $package ) || ! $package ) {
+				continue;
+			}
+			$html .= '<div class="easypack_additional_package_data_heading">' . esc_html__( 'Additional package:', 'inpost-for-woocommerce' ) . '</div>';
+			foreach ( $package as $service => $data ) {
+				$data  = is_array( $data ) ? $data : array();
+				$html .= '<div class="easypack_additional_package_data">';
+				$html .= '<span class="easypack_additional_package_data_title">' . esc_html__( 'Service:', 'inpost-for-woocommerce' ) . '</span> ';
+				$html .= '<span class="easypack_additional_package_data_item">' . esc_html( $service_srv->get_customer_service_name_by_id( $service ) ) . '</span> ';
+				if ( isset( $data['ref_number'] ) && '' !== (string) $data['ref_number'] ) {
+					$html .= '<span class="easypack_additional_package_data_title">' . esc_html__( 'Reference number:', 'inpost-for-woocommerce' ) . '</span> ';
+					$html .= '<span class="easypack_additional_package_data_item">' . esc_html( $data['ref_number'] ) . '</span> ';
+				}
+				if ( ! empty( $data['tracking'] ) ) {
+					$html .= '<span class="easypack_additional_package_data_title">' . esc_html__( 'Tracking number:', 'inpost-for-woocommerce' ) . '</span> ';
+					$html .= '<span class="easypack_additional_package_data_item">' . sprintf(
+						'<a target="_blank" href="%s">%s</a>',
+						esc_url( $tracking_url . $data['tracking'] ),
+						esc_html( $data['tracking'] )
+					) . '</span> ';
+				}
+				if ( ! empty( $data['inpost_id'] ) ) {
+					$html .= sprintf(
+						'<span class="easypack_additional_package_data_title"><button type="button" class="secondary sklep-wtyczka-additional-sticker" data-id="%s" data-order-id="%s">%s</button></span>',
+						esc_attr( $data['inpost_id'] ),
+						esc_attr( $order_id ),
+						esc_html__( 'Get sticker for additional package', 'inpost-for-woocommerce' )
+					);
+				}
+				$html .= '</div>';
+			}
+		}
+		$html .= '<p class="sklep-wtyczka-additional-error" style="color:#d63638"></p>';
+		$html .= '</div>';
+		// phpcs:enable WordPress.WP.I18n.TextDomainMismatch
+
+		return $html;
 	}
 
 	/**
