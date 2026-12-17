@@ -53,37 +53,6 @@ class Sklep_Wtyczka_PayU_Status_Refresh {
 			add_filter( 'handle_bulk_actions-' . $screen, array( __CLASS__, 'handle_bulk_action' ), 10, 3 );
 		}
 		add_action( 'admin_notices', array( __CLASS__, 'bulk_notice' ) );
-		add_filter( 'woocommerce_gateway_title', array( __CLASS__, 'order_screen_gateway_title' ), 10, 2 );
-	}
-
-	/**
-	 * "Płatność przez: Płatność online" on the order screen reads as
-	 * "Płatność przez: PayU – Płatność online".
-	 *
-	 * Only while the order screen is displayed (GET): when the order is saved,
-	 * WooCommerce stores the gateway title in the order (payment_method_title,
-	 * shown in e-mails and My Account), and that must stay PayU's own.
-	 *
-	 * @param string $title      Gateway title.
-	 * @param string $gateway_id Gateway ID.
-	 * @return string
-	 */
-	public static function order_screen_gateway_title( $title, $gateway_id = '' ) {
-		if ( ! is_admin() || wp_doing_ajax() || ! isset( $_SERVER['REQUEST_METHOD'] ) || 'GET' !== $_SERVER['REQUEST_METHOD'] ) {
-			return $title;
-		}
-		if ( ! class_exists( '\Payu\PaymentGateway\Gateways\WC_Payu_Gateways' ) || ! method_exists( '\Payu\PaymentGateway\Gateways\WC_Payu_Gateways', 'gateways_list' ) ) {
-			return $title;
-		}
-		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-		if ( ! $screen || ! in_array( $screen->id, array( 'shop_order', 'woocommerce_page_wc-orders' ), true ) ) {
-			return $title;
-		}
-		$gateways = \Payu\PaymentGateway\Gateways\WC_Payu_Gateways::gateways_list();
-		if ( ! is_string( $title ) || ! isset( $gateways[ $gateway_id ] ) || false !== stripos( $title, 'payu' ) ) {
-			return $title;
-		}
-		return 'PayU – ' . $title;
 	}
 
 	/**
