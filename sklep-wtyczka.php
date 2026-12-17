@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Sklep – poprawki
  * Description:       Walidacja numeru telefonu (rejestracja, konto, checkout klasyczny i blokowy) oraz przycisk „Anuluj przesyłkę” InPost dla przesyłki nieutworzonej z braku środków, a także akcja „Aktualizuj status płatności PayU” (zamówienie i lista zamówień), a status „Zrealizowane” mówi, czy zamówienie wysłano, czy czeka na odbiór osobisty (lista zamówień, konto klienta i mail).
- * Version:           1.7.0
+ * Version:           1.7.1
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Requires Plugins:  woocommerce
@@ -14,7 +14,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SKLEP_WTYCZKA_VERSION', '1.7.0' );
+define( 'SKLEP_WTYCZKA_VERSION', '1.7.1' );
 define( 'SKLEP_WTYCZKA_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SKLEP_WTYCZKA_URL', plugin_dir_url( __FILE__ ) );
 

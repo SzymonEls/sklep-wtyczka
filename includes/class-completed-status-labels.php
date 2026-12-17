@@ -6,7 +6,8 @@
  *   "Zrealizowane (gotowe)" for local pickup;
  * - customer (My Account order list, order view, order tracking): "Wysłane"
  *   or "Gotowe do odbioru", in the same badge the theme prints;
- * - the "Zrealizowane" e-mail: subject, heading and first sentence.
+ * - the "Zrealizowane" e-mail: subject, heading and first sentence;
+ * - order list colors: completed green, processing blue.
  *
  * Only the displayed name changes: the status itself stays `completed`, so
  * reports, filters and other plugins work as before. WooCommerce
@@ -55,6 +56,7 @@ class Sklep_Wtyczka_Completed_Status_Labels {
 			add_action( $hook, array( __CLASS__, 'end' ), 11, 0 );
 		}
 		add_filter( 'woocommerce_admin_order_preview_get_order_details', array( __CLASS__, 'preview_details' ), 10, 2 );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'admin_colors' ), 20 );
 
 		// Customer: My Account order list. Wraps whatever prints the status
 		// cell (the theme's badge, or WooCommerce's name if nothing else does).
@@ -154,6 +156,22 @@ class Sklep_Wtyczka_Completed_Status_Labels {
 			self::$order    = $order;
 			self::$audience = 'admin';
 		}
+	}
+
+	/**
+	 * Order list in admin: "Zrealizowane" green, "W trakcie realizacji" blue
+	 * (WooCommerce has them the other way round).
+	 */
+	public static function admin_colors() {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if ( ! $screen || ! in_array( $screen->id, array( 'edit-shop_order', 'woocommerce_page_wc-orders' ), true ) || ! wp_style_is( 'woocommerce_admin_styles', 'enqueued' ) ) {
+			return;
+		}
+		wp_add_inline_style(
+			'woocommerce_admin_styles',
+			'mark.order-status.status-completed{background:#c6e1c6;color:#2c4700}'
+			. 'mark.order-status.status-processing{background:#c8d7e1;color:#003d66}'
+		);
 	}
 
 	/**
