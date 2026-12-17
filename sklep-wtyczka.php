@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       Sklep – poprawki
- * Description:       Walidacja numeru telefonu (rejestracja, konto, checkout klasyczny i blokowy) oraz przycisk „Anuluj przesyłkę” InPost dla przesyłki nieutworzonej z braku środków, a także akcja „Aktualizuj status płatności PayU” (zamówienie i lista zamówień), a status „Zrealizowane” mówi, czy zamówienie wysłano, czy czeka na odbiór osobisty (lista zamówień, konto klienta i mail).
- * Version:           1.7.1
+ * Description:       Walidacja numeru telefonu (rejestracja, konto, checkout klasyczny i blokowy) oraz przycisk „Anuluj przesyłkę” InPost dla przesyłki nieutworzonej z braku środków, a także akcja „Aktualizuj status płatności PayU” (zamówienie i lista zamówień), a status „Zrealizowane” mówi, czy zamówienie wysłano, czy czeka na odbiór osobisty (lista zamówień, konto klienta i mail). Klient widzi też status przesyłki InPost na stronie zamówienia.
+ * Version:           1.8.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Requires Plugins:  woocommerce
@@ -14,12 +14,13 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SKLEP_WTYCZKA_VERSION', '1.7.1' );
+define( 'SKLEP_WTYCZKA_VERSION', '1.8.0' );
 define( 'SKLEP_WTYCZKA_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SKLEP_WTYCZKA_URL', plugin_dir_url( __FILE__ ) );
 
 require_once SKLEP_WTYCZKA_DIR . 'includes/class-phone-validation.php';
 require_once SKLEP_WTYCZKA_DIR . 'includes/class-inpost-cancel-shipment.php';
+require_once SKLEP_WTYCZKA_DIR . 'includes/class-inpost-customer-status.php';
 require_once SKLEP_WTYCZKA_DIR . 'includes/class-payu-status-refresh.php';
 require_once SKLEP_WTYCZKA_DIR . 'includes/class-completed-status-labels.php';
 
@@ -41,6 +42,7 @@ add_action(
 		}
 		Sklep_Wtyczka_Phone_Validation::init();
 		Sklep_Wtyczka_InPost_Cancel_Shipment::init();
+		Sklep_Wtyczka_InPost_Customer_Status::init();
 		Sklep_Wtyczka_PayU_Status_Refresh::init();
 		Sklep_Wtyczka_Completed_Status_Labels::init();
 	}
